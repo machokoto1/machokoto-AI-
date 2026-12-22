@@ -1,1 +1,130 @@
-index.html
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#101b35">
+<title>Machokoto AI</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #101b35;
+  color: white;
+  padding: 20px;
+}
+header {
+  text-align: center;
+  padding: 25px 10px;
+}
+.logo {
+  font-size: 48px;
+}
+h1 { color: #54c8ff; margin-bottom: 8px; }
+.subtitle { color: #b8c6dc; }
+h2 { margin-top: 28px; }
+.features {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+.feature {
+  background: #1d2d4c;
+  border: 1px solid #334b70;
+  border-radius: 14px;
+  padding: 18px 10px;
+  text-align: center;
+}
+.feature span {
+  font-size: 30px;
+}
+.feature h3 { font-size: 15px; }
+.chat {
+  margin-top: 25px;
+  background: #1d2d4c;
+  border-radius: 14px;
+  padding: 18px;
+}
+input {
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-radius: 9px;
+  margin: 10px 0;
+}
+button {
+  width: 100%;
+  padding: 14px;
+  background: #168de0;
+  border: 0;
+  border-radius: 9px;
+  color: white;
+  font-size: 16px;
+}
+footer {
+  text-align: center;
+  color: #9aabc4;
+  margin-top: 30px;
+  font-size: 13px;
+}
+@media (max-width: 350px) {
+  .features { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">🤖</div>
+  <h1>MACHOKOTO AI</h1>
+  <p class="subtitle">Your Personal AI Assistant</p>
+  <p>Welcome! How can I help you today?</p>
+</header>
+
+<h2>My AI Services</h2>
+
+<div class="features">
+  <div class="feature">
+    <span>💬</span>
+    <h3>AI Chat</h3>
+    <p>Ask questions</p>
+  </div>
+  <div class="feature">
+    <span>🚛</span>
+    <h3>Truck Assistant</h3>
+    <p>Transport help</p>
+  </div>
+  <div class="feature">
+    <span>🎨</span>
+    <h3>Creative Studio</h3>
+    <p>Songs and ideas</p>
+  </div>
+  <div class="feature">
+    <span>💰</span>
+    <h3>Business Assistant</h3>
+    <p>Business guidance</p>
+  </div>
+  <div class="feature">
+    <span>📅</span>
+    <h3>Personal Assistant</h3>
+    <p>Tasks and plans</p>
+  </div>
+</div>
+
+<div class="chat">
+  <h2>Talk to Machokoto AI</h2>
+  <p>Your AI assistant will be connected in a later step.</p>
+  <input type="text" placeholder="Type your question here...">
+  <button onclick="alert('AI connection coming in our next development step!')">
+    Start Chat
+  </button>
+</div>
+
+<footer>
+  © 2026 Machokoto AI | Built for everyone
+</footer>
+
+</body>
+</html>
