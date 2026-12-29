@@ -15,7 +15,7 @@ h1 { color:#54c8ff; margin-bottom:8px; }
 h2 { margin-top:28px; }
 .features { display:grid; grid-template-columns:repeat(2,1fr); gap:12px; }
 .feature { background:#1d2d4c; border:1px solid #334b70; border-radius:14px; padding:18px 10px; text-align:center; }
-.feature {color:white;font:inherit;cursor:pointer}.feature[aria-pressed="true"]{border:2px solid #54c8ff;background:#28578a}.voice-row{display:flex;gap:8px;margin:8px 0}.feature span { font-size:30px; }
+.feature {color:white;font:inherit;cursor:pointer}.feature[aria-pressed="true"]{border:2px solid #54c8ff;background:#28578a}.voic e-row{display:flex;gap:8px;margin:8px 0}.feature span { font-size:30px; }
 .feature h3 { font-size:15px; }
 .chat { margin-top:25px; background:#1d2d4c; border-radius:14px; padding:18px; }
 .chat-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -42,9 +42,123 @@ footer { text-align:center; color:#9aabc4; margin-top:30px; font-size:13px; }
 @media(max-width:350px) {
   .features { grid-template-columns:1fr; }
 }
+.ma-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 15px;
+  background: #101b35;
+  color: #d4af37;
+}
+
+.ma-menu-btn {
+  background: none;
+  border: none;
+  color: #d4af37;
+  font-size: 28px;
+}
+
+#ma-sidebar {
+  position: fixed;
+  top: 0;
+  left: -300px;
+  width: 280px;
+  height: 100vh;
+  background: #101b35;
+  z-index: 1001;
+  transition: 0.3s;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+#ma-sidebar.active {
+  left: 0;
+}
+
+.ma-brand {
+  color: #d4af37;
+  font-size: 23px;
+  font-weight: bold;
+  padding: 20px 0 30px;
+}
+
+#ma-sidebar button {
+  display: block;
+  width: 100%;
+  padding: 15px;
+  margin-bottom: 8px;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  color: white;
+  text-align: left;
+  font-size: 17px;
+}
+
+#ma-sidebar button:hover {
+  background: #29446e;
+}
+
+#ma-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+  z-index: 1000;
+}
+
+#ma-overlay.active {
+  display: block;
+}
 </style>
 </head>
 <body>
+<header class="ma-topbar">
+  <button class="ma-menu-btn"
+    onclick="openMachMenu()">☰</button>
+
+  <strong>Machokoto AI</strong>
+</header>
+
+<div id="ma-overlay"
+     onclick="closeMachMenu()"></div>
+
+<aside id="ma-sidebar">
+
+  <div class="ma-brand">
+    👑 MACHOKOTO AI
+  </div>
+
+  <button onclick="selectMachMode('AI Chat')">
+    💬 AI Chat
+  </button>
+
+  <button onclick="selectMachMode('Truck Assistant')">
+    🚛 Truck Assistant
+  </button>
+
+  <button onclick="selectMachMode('Creative Studio')">
+    🎨 Creative Studio
+  </button>
+
+  <button onclick="selectMachMode('Business Assistant')">
+    💰 Business Assistant
+  </button>
+
+  <button onclick="selectMachMode('Personal Assistant')">
+    📅 Personal Assistant
+  </button>
+
+  <hr>
+
+  <button onclick="startMachNewChat()">
+    ✏️ New Chat
+  </button>
+
+</aside>
 <header>
   <div class="logo">🤖</div>
   <h1>MACHOKOTO AI</h1>
@@ -279,6 +393,53 @@ footer { text-align:center; color:#9aabc4; margin-top:30px; font-size:13px; }
   });
   render();
 })();
+</script>
+<script>
+function openMachMenu() {
+  document.getElementById('ma-sidebar')
+    .classList.add('active');
+
+  document.getElementById('ma-overlay')
+    .classList.add('active');
+}
+
+function closeMachMenu() {
+  document.getElementById('ma-sidebar')
+    .classList.remove('active');
+
+  document.getElementById('ma-overlay')
+    .classList.remove('active');
+}
+
+function selectMachMode(mode) {
+  const elements = [...document.querySelectorAll(
+    'button, h1, h2, h3, h4'
+  )];
+
+  const target = elements.find(el =>
+    !el.closest('#ma-sidebar') &&
+    el.textContent.trim() === mode
+  );
+
+  if (target) {
+    (target.closest('button') || target).click();
+  }
+
+  closeMachMenu();
+}
+
+function startMachNewChat() {
+  const buttons = [...document.querySelectorAll('button')];
+
+  const target = buttons.find(btn =>
+    !btn.closest('#ma-sidebar') &&
+    btn.textContent.trim() === 'New Chat'
+  );
+
+  if (target) target.click();
+
+  closeMachMenu();
+}
 </script>
 </body>
 </html>
