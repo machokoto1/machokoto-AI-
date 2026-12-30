@@ -9,7 +9,8 @@
  */
 
 import { describe, it, expect, afterEach, vi } from "vitest";
-import worker from "../worker.direct-ai.js";
+import { DurableObject } from "cloudflare:workers";
+import worker, { RateLimiter } from "../worker.direct-ai.js";
 
 const VERIFY_TOKEN = "test-verify";
 
@@ -191,6 +192,27 @@ describe("input validation", () => {
  * ------------------------------------------------------------------ */
 
 describe("rate limiting", () => {
+  it("uses Durable Object RPC and persists the per-window count", async () => {
+    const rows = new Map();
+    const state = {
+      storage: {
+        transaction: (callback) =>
+          callback({
+            get: async (key) => rows.get(key),
+            put: async (key, value) => rows.set(key, value),
+          }),
+        setAlarm: vi.fn(),
+        deleteAll: vi.fn(),
+      },
+    };
+    const limiter = new RateLimiter(state, {});
+
+    expect(limiter).toBeInstanceOf(DurableObject);
+    expect(await limiter.hit(1, 60_000)).toMatchObject({ allowed: true, remaining: 0 });
+    expect(await limiter.hit(1, 60_000)).toMatchObject({ allowed: false, remaining: 0 });
+    expect(state.storage.setAlarm).toHaveBeenCalledTimes(1);
+  });
+
   it("5. fails closed with 503 when RATE_LIMITER is missing", async () => {
     const state = stubGemini();
 

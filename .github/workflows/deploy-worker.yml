@@ -50,3 +50,22 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
+
+      - name: Verify POST from GitHub Pages
+        env:
+          API_URL: https://machokoto-ai.rab120290.workers.dev
+          PAGES_ORIGIN: https://machokoto1.github.io
+        run: |
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+          status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
+            --request POST "$API_URL" \
+            --header "Origin: $PAGES_ORIGIN" \
+            --header "Content-Type: application/json" \
+            --data '{"message":"Reply with exactly: smoke test passed"}')"
+          if [ "$status" != "200" ] || ! grep -Eq '"reply"[[:space:]]*:' "$response_file"; then
+            cat "$response_file"
+            echo "::error::GitHub Pages-origin POST failed with HTTP $status."
+            exit 1
+          fi
+          echo "GitHub Pages-origin POST returned a reply."

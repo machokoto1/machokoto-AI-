@@ -1,5 +1,7 @@
+import { DurableObject } from "cloudflare:workers";
+
 /**
- * Machokoto AI Worker — DIRECT AI ONLY  (PROPOSED, not deployed)
+ * Machokoto AI Worker — DIRECT AI ONLY
  *
  * WhatsApp message processing is DISABLED. Inbound WhatsApp payloads are
  * rejected with 501 and never reach Gemini, the dedup layer, or the Graph API.
@@ -102,17 +104,12 @@ function clientIp(request) {
  * Durable Object: per-IP rate limiting
  * ------------------------------------------------------------------ */
 
-export class RateLimiter {
-  constructor(state, env) {
-    this.state = state;
-    this.env = env;
-  }
-
+export class RateLimiter extends DurableObject {
   async hit(limit, windowMs) {
     const now = Date.now();
     let startedNewWindow = false;
 
-    const result = await this.state.storage.transaction(async (txn) => {
+    const result = await this.ctx.storage.transaction(async (txn) => {
       let window = await txn.get("window");
 
       if (!window || now - window.start >= windowMs) {
@@ -133,7 +130,7 @@ export class RateLimiter {
     // Once per window, not per request: each setAlarm() is a billed row write.
     if (startedNewWindow) {
       try {
-        await this.state.storage.setAlarm(result.resetAt);
+        await this.ctx.storage.setAlarm(result.resetAt);
       } catch (err) {
         console.error("Failed to schedule rate-limit cleanup alarm", err.message);
       }
@@ -143,7 +140,7 @@ export class RateLimiter {
   }
 
   async alarm() {
-    await this.state.storage.deleteAll();
+    await this.ctx.storage.deleteAll();
   }
 }
 
