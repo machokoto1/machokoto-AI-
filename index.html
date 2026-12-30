@@ -40,6 +40,22 @@ h2 { margin-top:28px; }
 .chat .copy { display:block; font-size:12px; padding:5px 10px; margin-top:8px; }
 .status { color:#b8c6dc; min-height:1.4em; font-size:14px; }
 footer { text-align:center; color:#9aabc4; margin-top:30px; font-size:13px; }
+
+/* Hide assistant boxes from the main screen */
+.features {
+  display: none !important;
+}
+
+/* Hide the heading above the assistant boxes */
+h2:has(+ .features) {
+  display: none;
+}
+
+/* Give the chat more space */
+.chat {
+  margin-top: 10px;
+}
+
 @media(max-width:350px) {
   .features { grid-template-columns:1fr; }
 }
