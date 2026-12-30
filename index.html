@@ -44,7 +44,7 @@ select{border:0;background:white;color:#555;max-width:90px;font-size:13px}
 <div class="tools">
 <button id="mediaBtn" type="button">＋ Add photo or video</button>
 <button id="imageBtn">＋ Create an image</button>
-<button id="voiceBtn">🎙 Voice input</button>
+<button id="voiceBtn" type="button" aria-pressed="false">🎙 Voice input</button>
 </div>
 <input id="mediaInput" type="file" accept="image/*,video/*" multiple hidden>
 <div id="attachments" class="attachments" aria-live="polite"></div>
@@ -66,6 +66,7 @@ const send = document.getElementById('send');
 const menu = document.getElementById('menu');
 let history = [], busy = false, imageMode = false;
 let selectedMedia = [];
+let recognition = null, voiceBaseText = '', voiceError = '';
 const MAX_MEDIA_FILES = 4;
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
 const supportedMediaTypes = new Set([
@@ -207,14 +208,61 @@ document.getElementById('imageBtn').addEventListener('click',()=>{
   status.textContent=imageMode?'Type what image you want to create.':'';
   input.focus();
 });
-document.getElementById('voiceBtn').addEventListener('click',()=>{
+const voiceBtn = document.getElementById('voiceBtn');
+voiceBtn.addEventListener('click',()=>{
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!Recognition){status.textContent='Voice input is not supported in this browser.';return}
-  const recognition=new Recognition();
-  recognition.lang=document.getElementById('language').value;
-  recognition.onresult=e=>{input.value=e.results[0][0].transcript;status.textContent=''};
-  recognition.onerror=()=>{status.textContent='Voice input unavailable. Check microphone permission.'};
-  status.textContent='Listening…'; recognition.start();
+  if(recognition){
+    recognition.stop();
+    return;
+  }
+
+  const activeRecognition = new Recognition();
+  recognition = activeRecognition;
+  voiceBaseText = input.value.trim();
+  voiceError = '';
+  activeRecognition.lang = document.getElementById('language').value;
+  activeRecognition.interimResults = true;
+  activeRecognition.onstart = () => {
+    voiceBtn.textContent = '■ Stop voice input';
+    voiceBtn.setAttribute('aria-pressed','true');
+    status.textContent = 'Listening…';
+  };
+  activeRecognition.onresult = event => {
+    let transcript = '';
+    for(let i=0;i<event.results.length;i++){
+      transcript += event.results[i][0].transcript;
+    }
+    input.value = [voiceBaseText,transcript.trim()].filter(Boolean).join(' ');
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight,120)+'px';
+  };
+  activeRecognition.onerror = event => {
+    voiceError = ({
+      'not-allowed':'Allow microphone access in your browser settings, then try again.',
+      'service-not-allowed':'Speech recognition is unavailable for this language in your browser.',
+      'no-speech':'No speech was detected. Try again.',
+      'audio-capture':'No microphone was found. Check your device settings.',
+      'network':'Speech recognition could not connect. Check your connection and try again.'
+    })[event.error] || 'Voice input failed. Check microphone access and try again.';
+  };
+  activeRecognition.onend = () => {
+    if(recognition !== activeRecognition) return;
+    recognition = null;
+    voiceBtn.textContent = '🎙 Voice input';
+    voiceBtn.setAttribute('aria-pressed','false');
+    status.textContent = voiceError;
+  };
+  try{
+    activeRecognition.start();
+  }catch(error){
+    recognition = null;
+    voiceBtn.textContent = '🎙 Voice input';
+    voiceBtn.setAttribute('aria-pressed','false');
+    status.textContent = error.name === 'NotAllowedError'
+      ? 'Allow microphone access in your browser settings, then try again.'
+      : 'Could not start voice input. Try again.';
+  }
 });
 </script>
 </body>
