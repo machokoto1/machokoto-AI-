@@ -96,7 +96,34 @@ describe("health and direct AI", () => {
     const res = await worker.fetch(post({ message: "hi" }), makeEnv(), ctx);
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ reply: "hi from gemini" });
+    expect(await res.json()).toEqual({ reply: "hi from gemini", mediaProcessed: 0 });
+  });
+
+  it("2a. forwards an attached photo to Gemini", async () => {
+    const state = stubGemini();
+    const res = await worker.fetch(
+      post({ message: "What is in this picture?", media: [{ mimeType: "image/png", data: "aGVsbG8=" }] }),
+      makeEnv(),
+      ctx
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ mediaProcessed: 1 });
+    expect(state.bodies[0].contents[0].parts[1]).toEqual({
+      inlineData: { mimeType: "image/png", data: "aGVsbG8=" },
+    });
+  });
+
+  it("2a. allows a media-only prompt", async () => {
+    const state = stubGemini();
+    const res = await worker.fetch(
+      post({ media: [{ mimeType: "video/mp4", data: "aGVsbG8=" }] }),
+      makeEnv(),
+      ctx
+    );
+
+    expect(res.status).toBe(200);
+    expect(state.bodies[0].contents[0].parts[0].text).toMatch(/Describe the attached/);
   });
 
   it("2b. sends a maxOutputTokens limit to Gemini", async () => {
@@ -136,6 +163,18 @@ describe("input validation", () => {
     const res = await worker.fetch(post({ message: "x".repeat(4001) }), makeEnv(), ctx);
 
     expect(res.status).toBe(413);
+  });
+
+  it("4a. rejects unsupported media types", async () => {
+    const state = stubGemini();
+    const res = await worker.fetch(
+      post({ message: "inspect this", media: [{ mimeType: "text/plain", data: "aGVsbG8=" }] }),
+      makeEnv(),
+      ctx
+    );
+
+    expect(res.status).toBe(400);
+    expect(state.calls).toBe(0);
   });
 
   it("8. an oversized request body returns 413", async () => {
@@ -236,7 +275,7 @@ describe("Gemini failures", () => {
 
     expect(res.status).toBe(200);
     expect(state.calls).toBe(2);
-    expect(await res.json()).toEqual({ reply: "hi from gemini" });
+    expect(await res.json()).toEqual({ reply: "hi from gemini", mediaProcessed: 0 });
   });
 
   it("10. a permanent 400 returns 502 without leaking the upstream detail", async () => {

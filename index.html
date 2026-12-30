@@ -20,8 +20,11 @@ button{cursor:pointer;border:0;background:none;color:inherit}
 .assistant{align-self:flex-start;max-width:100%}
 .bottom{position:fixed;bottom:0;left:0;right:0;background:white;padding:12px 16px max(16px,env(safe-area-inset-bottom))}
 .inner{max-width:760px;margin:auto}
-.tools{display:flex;gap:16px;margin-bottom:10px}
+.tools{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:10px}
 .tools button{font-size:14px;color:#444}
+.attachments{display:flex;flex-wrap:wrap;gap:8px;margin:0 12px 8px}
+.attachment{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:12px;background:#f5f5f5;color:#444;font-size:13px}
+.attachment button{color:#b00020;font-size:16px}
 .composer{display:flex;align-items:flex-end;gap:8px;border:1px solid #ddd;border-radius:26px;padding:8px}
 textarea{flex:1;min-width:0;resize:none;border:0;outline:0;padding:8px;background:transparent;max-height:120px}
 .send{background:#2678ef;color:white;border-radius:50%;width:38px;height:38px;flex-shrink:0}
@@ -39,9 +42,12 @@ select{border:0;background:white;color:#555;max-width:90px;font-size:13px}
 <footer class="bottom">
 <div class="inner">
 <div class="tools">
+<button id="mediaBtn" type="button">＋ Add photo or video</button>
 <button id="imageBtn">＋ Create an image</button>
 <button id="voiceBtn">🎙 Voice input</button>
 </div>
+<input id="mediaInput" type="file" accept="image/*,video/*" multiple hidden>
+<div id="attachments" class="attachments" aria-live="polite"></div>
 <div id="status" role="status"></div>
 <div class="composer">
 <textarea id="input" rows="1" placeholder="Ask Machokoto AI" aria-label="Your message"></textarea>
@@ -59,6 +65,14 @@ const status = document.getElementById('status');
 const send = document.getElementById('send');
 const menu = document.getElementById('menu');
 let history = [], busy = false, imageMode = false;
+let selectedMedia = [];
+const MAX_MEDIA_FILES = 4;
+const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
+const supportedMediaTypes = new Set([
+  'image/jpeg','image/png','image/webp',
+  'video/mp4','video/webm','video/quicktime','video/mpeg',
+  'video/3gpp','video/x-msvideo','video/x-flv','video/x-ms-wmv'
+]);
 
 function addMessage(role, text) {
   const el = document.createElement('div');
@@ -72,39 +86,87 @@ function resetChat() {
   chat.replaceChildren();
   status.textContent = '';
   imageMode = false;
+  selectedMedia = [];
+  renderAttachments();
   document.getElementById('imageBtn').textContent = '＋ Create an image';
   menu.hidden = true;
   document.getElementById('menuBtn').setAttribute('aria-expanded','false');
   input.focus();
 }
+function renderAttachments() {
+  const container = document.getElementById('attachments');
+  container.replaceChildren();
+  selectedMedia.forEach((file, index) => {
+    const item = document.createElement('span');
+    item.className = 'attachment';
+    const label = document.createElement('span');
+    label.textContent = file.name;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', 'Remove ' + file.name);
+    remove.addEventListener('click', () => {
+      selectedMedia.splice(index, 1);
+      renderAttachments();
+    });
+    item.append(label, remove);
+    container.appendChild(item);
+  });
+}
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(new Error('Could not read ' + file.name));
+    reader.readAsDataURL(file);
+  });
+}
 async function sendMessage() {
   const text = input.value.trim();
-  if (!text || busy) return;
+  const files = selectedMedia.slice();
+  if ((!text && !files.length) || busy) return;
+  const prompt = text || 'Describe the attached photo or video.';
   input.value = '';
   input.style.height = 'auto';
-  addMessage('user', text);
-  if (imageMode) {
+  addMessage('user', files.length ? prompt + '\n📎 ' + files.map(file => file.name).join(', ') : text);
+  if (imageMode && !files.length) {
     addMessage('assistant','Image creation needs an image-generation service connected to this app.');
     imageMode = false;
     document.getElementById('imageBtn').textContent = '＋ Create an image';
     return;
   }
+  if (files.length && imageMode) {
+    imageMode = false;
+    document.getElementById('imageBtn').textContent = '＋ Create an image';
+  }
   busy = true; send.disabled = true; status.textContent = 'Thinking…';
   try {
+    const media = await Promise.all(files.map(async file => ({
+      mimeType: file.type,
+      data: await readAsBase64(file)
+    })));
     const response = await fetch(API_URL, {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({message:text,language:document.getElementById('language').value,history})
+      body:JSON.stringify({message:prompt,language:document.getElementById('language').value,history,media})
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Request failed');
+    if (files.length && data.mediaProcessed !== files.length) {
+      throw new Error('Photo and video uploads are not enabled on the chat service yet.');
+    }
     const reply = data.reply || data.response || data.message || data.candidates?.[0]?.content?.parts?.[0]?.text;
     if (!reply) throw new Error('No reply received. Check the Worker response format.');
     addMessage('assistant',reply);
-    history.push({role:'user',text},{role:'assistant',text:reply});
+    history.push({role:'user',text:prompt},{role:'assistant',text:reply});
+    selectedMedia = [];
+    renderAttachments();
     status.textContent = '';
   } catch (error) {
-    status.textContent = 'Could not connect. Check your Worker API settings and try again.';
+    status.textContent = error instanceof Error && error.message !== 'Failed to fetch'
+      ? error.message
+      : 'Could not connect. Check your Worker API settings and try again.';
+    if (!input.value) input.value = text;
   } finally { busy = false; send.disabled = false; }
 }
 send.addEventListener('click',sendMessage);
@@ -115,6 +177,29 @@ document.getElementById('clearChat').addEventListener('click',resetChat);
 document.getElementById('menuBtn').addEventListener('click',()=>{
   menu.hidden=!menu.hidden;
   document.getElementById('menuBtn').setAttribute('aria-expanded',String(!menu.hidden));
+});
+document.getElementById('mediaBtn').addEventListener('click',()=>{
+  document.getElementById('mediaInput').click();
+});
+document.getElementById('mediaInput').addEventListener('change',event=>{
+  const files = [...event.target.files];
+  event.target.value = '';
+  const combined = [...selectedMedia, ...files];
+  if (combined.length > MAX_MEDIA_FILES) {
+    status.textContent = 'Choose no more than ' + MAX_MEDIA_FILES + ' photos or videos.';
+    return;
+  }
+  if (combined.some(file => !supportedMediaTypes.has(file.type))) {
+    status.textContent = 'Choose a JPEG, PNG, or WebP photo, or a supported video file.';
+    return;
+  }
+  if (combined.reduce((total,file)=>total+file.size,0) > MAX_MEDIA_BYTES) {
+    status.textContent = 'Selected media must total 8 MB or less.';
+    return;
+  }
+  selectedMedia = combined;
+  renderAttachments();
+  status.textContent = '';
 });
 document.getElementById('imageBtn').addEventListener('click',()=>{
   imageMode=!imageMode;
