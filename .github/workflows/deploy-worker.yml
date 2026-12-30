@@ -55,14 +55,39 @@ jobs:
         env:
           API_URL: https://machokoto-ai.rab120290.workers.dev
           PAGES_ORIGIN: https://machokoto1.github.io
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           response_file="$(mktemp)"
-          trap 'rm -f "$response_file"' EXIT
+          logs_file="$(mktemp)"
+          npx --no-install wrangler tail machokoto-ai --format json >"$logs_file" 2>&1 &
+          tail_pid=$!
+          trap 'kill "$tail_pid" 2>/dev/null || true; rm -f "$response_file" "$logs_file"' EXIT
+          sleep 5
           status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
             --request POST "$API_URL" \
             --header "Origin: $PAGES_ORIGIN" \
             --header "Content-Type: application/json" \
             --data '{"message":"Reply with exactly: smoke test passed"}')"
+          sleep 2
+          kill "$tail_pid" 2>/dev/null || true
+          wait "$tail_pid" 2>/dev/null || true
+          node -e '
+            const fs = require("node:fs");
+            for (const line of fs.readFileSync(process.argv[1], "utf8").split(/\r?\n/)) {
+              try {
+                const event = JSON.parse(line);
+                for (const exception of event.exceptions || []) {
+                  console.log(`Worker exception: ${exception.name}: ${exception.message}`);
+                }
+                for (const log of event.logs || []) {
+                  for (const message of log.message || []) {
+                    if (message.startsWith("Rate limiter unavailable")) console.log(message);
+                  }
+                }
+              } catch {}
+            }
+          ' "$logs_file"
           if [ "$status" != "200" ] || ! grep -Eq '"reply"[[:space:]]*:' "$response_file"; then
             cat "$response_file"
             echo "::error::GitHub Pages-origin POST failed with HTTP $status."
