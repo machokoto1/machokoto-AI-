@@ -427,14 +427,12 @@ function closeMachMenu() {
 }
 
 function selectMachMode(mode) {
-  const target = [...document.querySelectorAll('.feature h3')]
+  const heading = [...document.querySelectorAll('.feature h3')]
     .find(el => el.textContent.trim() === mode);
 
-  if (target) {
-    target.closest('.feature').scrollIntoView({
-      behavior: 'smooth',
-      block: 'center'
-    });
+  if (heading) {
+    const card = heading.closest('.feature');
+    if (card) card.click();
   }
 
   closeMachMenu();
