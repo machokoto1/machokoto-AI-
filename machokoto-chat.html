@@ -193,7 +193,9 @@ form.addEventListener('submit',async event=>{
   const current=++generation;
   const attachments=selectedAttachments.slice();
   const promptMessage=message||'Please analyze the attached file(s).';
-  const displayMessage=[promptMessage,'Attached: '+attachments.map(attachmentName).join(', ')].join(message?'\n':' ');
+  const displayMessage=attachments.length
+    ? [promptMessage, 'Attached: ' + attachments.map(attachmentName).join(', ')].join('\n')
+    : promptMessage;
   busy=true;
   updateBusy(true);
   input.value='';
