@@ -127,6 +127,25 @@ describe("health and direct AI", () => {
     expect(state.bodies[0].contents[0].parts[0].text).toMatch(/Describe the attached/);
   });
 
+  it("2d. forwards supported text documents and saved memory to Gemini", async () => {
+    const state = stubGemini();
+    const res = await worker.fetch(
+      post({
+        message: "Summarize this",
+        memory: "I prefer concise answers.",
+        documents: [{ name: "notes.txt", mimeType: "text/plain", text: "Meeting notes" }],
+      }),
+      makeEnv(),
+      ctx
+    );
+
+    expect(res.status).toBe(200);
+    expect(state.bodies[0].contents[0].parts).toEqual([
+      { text: "Saved user memory:\nI prefer concise answers.\n\nSummarize this" },
+      { text: "\n\nAttached document: notes.txt\nMeeting notes" },
+    ]);
+  });
+
   it("2b. sends a maxOutputTokens limit to Gemini", async () => {
     const state = stubGemini();
 
@@ -175,6 +194,67 @@ describe("input validation", () => {
     );
 
     expect(res.status).toBe(400);
+    expect(state.calls).toBe(0);
+  });
+
+  it("4b. rejects unsupported document types before calling Gemini", async () => {
+    const state = stubGemini();
+    const res = await worker.fetch(
+      post({ documents: [{ name: "scan.pdf", mimeType: "application/pdf", text: "content" }] }),
+      makeEnv(),
+      ctx
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Unsupported or invalid text document" });
+    expect(state.calls).toBe(0);
+  });
+
+  it("4c. rejects unsupported video MIME types with a clear error", async () => {
+    const state = stubGemini();
+    const res = await worker.fetch(
+      post({ media: [{ mimeType: "video/x-matroska", data: "aGVsbG8=" }] }),
+      makeEnv(),
+      ctx
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Unsupported video format" });
+    expect(state.calls).toBe(0);
+  });
+
+  it("4d. enforces a combined attachment count and document size limit", async () => {
+    const state = stubGemini();
+    const tooMany = await worker.fetch(
+      post({
+        media: Array.from({ length: 4 }, () => ({ mimeType: "image/png", data: "aGVsbG8=" })),
+        documents: [{ name: "notes.txt", mimeType: "text/plain", text: "notes" }],
+      }),
+      makeEnv(),
+      ctx
+    );
+    const tooLarge = await worker.fetch(
+      post({ documents: [{ name: "notes.txt", mimeType: "text/plain", text: "x".repeat(200001) }] }),
+      makeEnv(),
+      ctx
+    );
+
+    expect(tooMany.status).toBe(400);
+    expect(tooLarge.status).toBe(413);
+    expect(state.calls).toBe(0);
+  });
+
+  it("4e. rejects media larger than the 8 MB decoded limit", async () => {
+    const state = stubGemini();
+    const data = Buffer.alloc(8 * 1024 * 1024 + 1).toString("base64");
+    const res = await worker.fetch(
+      post({ media: [{ mimeType: "image/png", data }] }),
+      makeEnv(),
+      ctx
+    );
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "Attached media exceeds the 8 MB total limit" });
     expect(state.calls).toBe(0);
   });
 
@@ -374,6 +454,17 @@ describe("response headers", () => {
     );
 
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://app.example");
+  });
+
+  it("14a. uses the app's origin instead of a wildcard CORS default", async () => {
+    const res = await worker.fetch(
+      new Request("https://worker.example.com/", { headers: { Origin: "https://untrusted.example" } }),
+      makeEnv(),
+      ctx
+    );
+
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://machokoto1.github.io");
+    expect(res.headers.get("Access-Control-Allow-Origin")).not.toBe("*");
   });
 
   it("15. sets X-Content-Type-Options: nosniff", async () => {
