@@ -19,3 +19,12 @@ WebP, or supported video files (8 MB combined), and TXT, Markdown, CSV, JSON,
 XML, or YAML documents (512 KB combined). Unsupported formats are rejected
 with a clear message. Permanent memory is stored in the browser and included
 with chat requests, so avoid saving sensitive information there.
+
+## Download the Android debug APK
+
+The `Build Machokoto AI APK` workflow builds the Android WebView app for pushes
+to `main`, pull requests that touch `android/`, and manual workflow runs. Open
+the successful workflow run in GitHub Actions and download the
+`Machokoto-AI-APK` artifact. It contains `app-debug.apk` for package
+`com.machokoto.ai`. This debug APK is intended for testing and is not a
+Play-Store release build.
