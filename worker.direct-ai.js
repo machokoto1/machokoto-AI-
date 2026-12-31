@@ -12,7 +12,8 @@ import { DurableObject } from "cloudflare:workers";
  *   GET  /            -> health check JSON
  *   GET  /?hub.mode=subscribe&hub.verify_token=...&hub.challenge=...
  *                     -> WhatsApp webhook verification (kept; not message processing)
- *   POST /            -> { "message": "...", "media": [...] } -> { "reply": "..." }
+ *   POST /            -> { "message": "...", "media": [...], "documents": [...], "memory": "..." }
+ *                     -> { "reply": "...", "mediaProcessed": n }
  *   POST /            -> WhatsApp payload      ->  501 (disabled)
  *
  * Bindings:
@@ -20,10 +21,13 @@ import { DurableObject } from "cloudflare:workers";
  *   GEMINI_API_KEY           (secret, optional) - takes precedence if present
  *   WHATSAPP_VERIFY_TOKEN    (secret)   - only used by the GET handshake
  *   RATE_LIMITER             (durable object namespace -> RateLimiter)  [required]
- *   ALLOWED_ORIGIN           (plain, optional) - CORS origin, defaults to "*"
+ *   ALLOWED_ORIGIN           (plain, optional) - CORS origin, defaults to the GitHub Pages app
  *   RATE_LIMIT_MAX           (plain, optional) - requests per window, default 30
  *   RATE_LIMIT_WINDOW_MS     (plain, optional) - window length, default 60000
  *   MAX_MESSAGE_CHARS        (plain, optional) - max prompt length, default 4000
+ *   MAX_MEDIA_BYTES          (fixed) - max image/video payload, 8 MB total
+ *   MAX_DOCUMENT_BYTES       (fixed) - max text document payload, 512 KB total
+ *   MAX_MEMORY_CHARS         (fixed) - max saved memory, 1,500 characters
  *   GEMINI_MAX_ATTEMPTS      (plain, optional) - total tries, default 3
  *   GEMINI_RETRY_BASE_MS     (plain, optional) - backoff base, default 250
  *   GEMINI_MAX_OUTPUT_TOKENS (plain, optional) - reply length cap, default 1024
@@ -43,11 +47,19 @@ const MAX_TOTAL_RETRY_MS = 6000;
 /** Reject oversized request bodies before parsing them. */
 const MAX_BODY_BYTES = 12 * 1024 * 1024;
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
-const MAX_MEDIA_FILES = 4;
+const MAX_ATTACHMENTS = 4;
+const MAX_DOCUMENT_BYTES = 512 * 1024;
+const MAX_DOCUMENT_CHARS = 200000;
+const MAX_MEMORY_CHARS = 1500;
 const SUPPORTED_MEDIA_TYPES = new Set([
   "image/jpeg", "image/png", "image/webp",
   "video/mp4", "video/webm", "video/quicktime", "video/mpeg",
   "video/3gpp", "video/x-msvideo", "video/x-flv", "video/x-ms-wmv",
+]);
+const SUPPORTED_DOCUMENT_TYPES = new Set([
+  "text/plain", "text/markdown", "text/csv", "application/json",
+  "text/xml", "application/xml", "text/yaml", "application/yaml",
+  "application/x-yaml",
 ]);
 
 /**
@@ -71,7 +83,7 @@ class GeminiError extends Error {
 
 function corsHeaders(env) {
   return {
-    "Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "*",
+    "Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "https://machokoto1.github.io",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
     "X-Content-Type-Options": "nosniff",
@@ -169,28 +181,63 @@ async function checkRateLimit(env, ip) {
 
 function validateMedia(media) {
   if (media === undefined) return { parts: [], totalBytes: 0 };
-  if (!Array.isArray(media) || media.length > MAX_MEDIA_FILES) {
-    return { error: "Attach no more than " + MAX_MEDIA_FILES + " media files" };
+  if (!Array.isArray(media) || media.length > MAX_ATTACHMENTS) {
+    return { error: "Attach no more than " + MAX_ATTACHMENTS + " files" };
   }
 
   let totalBytes = 0;
   const parts = [];
   for (const file of media) {
-    if (!file || !SUPPORTED_MEDIA_TYPES.has(file.mimeType) || typeof file.data !== "string") {
+    if (!file || typeof file.mimeType !== "string" || !SUPPORTED_MEDIA_TYPES.has(file.mimeType)) {
+      return {
+        error: file && typeof file.mimeType === "string" && file.mimeType.startsWith("video/")
+          ? "Unsupported video format"
+          : "Unsupported or invalid media file",
+      };
+    }
+    if (typeof file.data !== "string") {
       return { error: "Unsupported or invalid media file" };
     }
+    const padding = file.data.endsWith("==") ? 2 : file.data.endsWith("=") ? 1 : 0;
+    const size = file.data.length * 3 / 4 - padding;
+    if (size > MAX_MEDIA_BYTES - totalBytes) {
+      return { error: "Attached media exceeds the 8 MB total limit", tooLarge: true };
+    }
     if (file.data.length === 0 || file.data.length % 4 !== 0 ||
-        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(file.data)) {
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(file.data)) {
       return { error: "Invalid media encoding" };
     }
 
-    const padding = file.data.endsWith("==") ? 2 : file.data.endsWith("=") ? 1 : 0;
-    const size = file.data.length * 3 / 4 - padding;
     totalBytes += size;
-    if (totalBytes > MAX_MEDIA_BYTES) {
-      return { error: "Attached media exceeds the 8 MB total limit", tooLarge: true };
-    }
     parts.push({ inlineData: { mimeType: file.mimeType, data: file.data } });
+  }
+  return { parts, totalBytes };
+}
+
+function validateDocuments(documents) {
+  if (documents === undefined) return { parts: [], totalBytes: 0 };
+  if (!Array.isArray(documents) || documents.length > MAX_ATTACHMENTS) {
+    return { error: "Attach no more than " + MAX_ATTACHMENTS + " files" };
+  }
+
+  let totalBytes = 0;
+  const parts = [];
+  for (const document of documents) {
+    if (!document || !SUPPORTED_DOCUMENT_TYPES.has(document.mimeType) ||
+        typeof document.text !== "string" || typeof document.name !== "string" ||
+        document.name.length > 200) {
+      return { error: "Unsupported or invalid text document" };
+    }
+    if (document.text.length > MAX_DOCUMENT_CHARS) {
+      return { error: "Text document exceeds the 200,000 character limit", tooLarge: true };
+    }
+
+    totalBytes += new TextEncoder().encode(document.text).byteLength;
+    if (totalBytes > MAX_DOCUMENT_BYTES) {
+      return { error: "Text documents exceed the 512 KB total limit", tooLarge: true };
+    }
+    const name = document.name.replace(/[\u0000-\u001f\u007f]/g, "_");
+    parts.push({ text: "\n\nAttached document: " + name + "\n" + document.text });
   }
   return { parts, totalBytes };
 }
@@ -352,11 +399,22 @@ export default {
 
     // --- Direct AI ---
     const message = body && typeof body.message === "string" ? body.message : "";
+    const memory = body && body.memory !== undefined ? body.memory : "";
+    if (typeof memory !== "string" || memory.length > MAX_MEMORY_CHARS) {
+      return json(env, { error: "Saved memory must be text no longer than 1,500 characters" }, 400);
+    }
     const media = validateMedia(body && body.media);
     if (media.error) {
       return json(env, { error: media.error }, media.tooLarge ? 413 : 400);
     }
-    if (!message && !media.parts.length) {
+    const documents = validateDocuments(body && body.documents);
+    if (documents.error) {
+      return json(env, { error: documents.error }, documents.tooLarge ? 413 : 400);
+    }
+    if (media.parts.length + documents.parts.length > MAX_ATTACHMENTS) {
+      return json(env, { error: "Attach no more than " + MAX_ATTACHMENTS + " files" }, 400);
+    }
+    if (!message && !media.parts.length && !documents.parts.length) {
       return json(env, { error: "Message is empty" }, 400);
     }
 
@@ -379,8 +437,14 @@ export default {
     }
 
     try {
-      const prompt = message || "Describe the attached photo or video.";
-      const reply = await askGemini(env, prompt, media.parts);
+      let prompt = message;
+      if (!prompt) {
+        prompt = media.parts.length
+          ? "Describe the attached image or video."
+          : "Analyze the attached text document.";
+      }
+      if (memory) prompt = "Saved user memory:\n" + memory + "\n\n" + prompt;
+      const reply = await askGemini(env, prompt, [...media.parts, ...documents.parts]);
       return json(env, { reply, mediaProcessed: media.parts.length });
     } catch (err) {
       // Log the detail; never return it to the caller.

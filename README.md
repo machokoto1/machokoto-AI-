@@ -12,3 +12,10 @@ Actions secrets before deployment:
 The Worker also needs an existing `GEMINI_API_KEY` or `GEMINI_API_KEY_2` secret
 in Cloudflare. Wrangler configures the `RATE_LIMITER` Durable Object binding and
 its initial SQLite migration.
+
+The chat keeps its Gemini key in the Worker; it is never included in the
+frontend. Chat requests can include up to four attachments total: JPEG, PNG,
+WebP, or supported video files (8 MB combined), and TXT, Markdown, CSV, JSON,
+XML, or YAML documents (512 KB combined). Unsupported formats are rejected
+with a clear message. Permanent memory is stored in the browser and included
+with chat requests, so avoid saving sensitive information there.
