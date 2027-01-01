@@ -60,6 +60,9 @@ textarea::placeholder{color:var(--muted)}
 .attachment-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(220px,60vw)}
 .remove-attachment{padding:0 3px;background:transparent;color:var(--muted)}
 #attachmentStatus{min-height:0;color:var(--danger);font-size:12px}
+#attachmentStatus[data-state="progress"]{color:var(--gold)}
+#attachmentStatus[data-state="success"]{color:#267345}
+#attachmentStatus[data-state="neutral"]{color:var(--muted)}
 small{display:block;text-align:center;color:var(--muted);background:var(--surface);padding:5px 8px max(8px,env(safe-area-inset-bottom));font-size:11px}
 .file-input{display:none}
 @media(min-width:821px){main{height:min(calc(100dvh - 48px),960px);margin:24px auto;border:1px solid var(--line);border-radius:20px}body{display:flow-root;min-height:100vh}header{border-radius:20px 20px 0 0}}
@@ -142,7 +145,8 @@ small{display:block;text-align:center;color:var(--muted);background:var(--surfac
   </form>
   <small>AI can make mistakes. Check important information.</small>
 </main>
-<script>
+<script type="module">
+import {fileToBase64,readFile,sendChatRequest} from './chat-upload.js';
 const endpoint='https://machokoto-ai.rab120290.workers.dev/';
 const chat=document.querySelector('#chat');
 const form=document.querySelector('#form');
@@ -185,14 +189,14 @@ function renderMarkdown(el,text){const lines=text.split('\n');let list=null,para
 function bubble(text,kind){const el=document.createElement('div');el.className='bubble '+kind;if(kind==='assistant')renderMarkdown(el,text);else el.textContent=text;chat.append(el);chat.scrollTop=chat.scrollHeight;return el}
 function show(){chat.replaceChildren();bubble(greeting,'assistant');for(const message of history)bubble(message.text,message.role)}
 function contextMessage(message){const previous=history.slice(0,-1).filter(item=>!item.error).slice(-8);const prefix='Continue this conversation. Previous messages:\n';const suffix='Current user message: '+message;const maxContext=Math.max(0,4000-prefix.length-suffix.length);let context='';const lines=[];for(const item of previous){lines.push((item.role==='user'?'User: ':'Assistant: ')+item.text.slice(0,650)+'\n')}for(const line of lines.reverse()){if(context.length+line.length>maxContext)continue;context=line+context}return context?prefix+context+suffix:message}
-function setStatus(message){attachmentStatus.textContent=message}
+function setStatus(message,state='error'){attachmentStatus.textContent=message;attachmentStatus.dataset.state=state}
+window.machokotoSetAttachmentStatus=setStatus;
 function fileMime(file){const extension=file.name.toLowerCase().split('.').pop();return mimeByExtension[extension]||file.type.toLowerCase()}
 function attachmentName(item){return item.file.name}
 function mediaByteCount(items){return items.filter(item=>item.kind==='media').reduce((total,item)=>total+item.file.size,0)}
 function documentByteCount(items){return items.filter(item=>item.kind==='document').reduce((total,item)=>total+item.file.size,0)}
 function renderAttachments(){attachmentList.replaceChildren();selectedAttachments.forEach((item,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const label=document.createElement('span');label.textContent=(item.kind==='document'?'📄 ':'')+attachmentName(item);const remove=document.createElement('button');remove.type='button';remove.className='remove-attachment';remove.setAttribute('aria-label','Remove '+attachmentName(item));remove.textContent='×';remove.addEventListener('click',()=>{selectedAttachments.splice(index,1);setStatus('');renderAttachments()});chip.append(label,remove);attachmentList.append(chip)})}
-function addFiles(files,kind){setStatus('');for(const file of files){if(selectedAttachments.length>=maxAttachments){setStatus('Attach no more than 4 files at a time.');break}const mimeType=fileMime(file);if(kind==='media'&&!supportedMedia.has(mimeType)){setStatus(mimeType.startsWith('video/')?'Unsupported video format. Use MP4, WebM, MOV, MPEG, 3GP, AVI, FLV, or WMV.':'Unsupported image format. Use JPEG, PNG, or WebP.');continue}if(kind==='document'&&!supportedDocuments.has(mimeType)){setStatus('Unsupported file type. Attach a TXT, Markdown, CSV, JSON, XML, or YAML text document.');continue}const candidate={file,kind,mimeType};if(kind==='media'&&mediaByteCount([...selectedAttachments,candidate])>maxMediaBytes){setStatus('Images and videos must total 8 MB or less.');continue}if(kind==='document'&&documentByteCount([...selectedAttachments,candidate])>maxDocumentBytes){setStatus('Text documents must total 512 KB or less.');continue}selectedAttachments.push(candidate)}renderAttachments()}
-function fileToBase64(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(new Error('Could not read '+file.name));reader.readAsDataURL(file)})}
+function addFiles(files,kind){setStatus('','neutral');const previousCount=selectedAttachments.length;for(const file of files){if(selectedAttachments.length>=maxAttachments){setStatus('Attach no more than 4 files at a time.');break}const mimeType=fileMime(file);if(kind==='media'&&!supportedMedia.has(mimeType)){setStatus(mimeType.startsWith('video/')?'Unsupported video format. Use MP4, WebM, MOV, MPEG, 3GP, AVI, FLV, or WMV.':'Unsupported image format. Use JPEG, PNG, or WebP.');continue}if(kind==='document'&&!supportedDocuments.has(mimeType)){setStatus('Unsupported file type. Attach a TXT, Markdown, CSV, JSON, XML, or YAML text document.');continue}const candidate={file,kind,mimeType};if(kind==='media'&&mediaByteCount([...selectedAttachments,candidate])>maxMediaBytes){setStatus('Images and videos must total 8 MB or less.');continue}if(kind==='document'&&documentByteCount([...selectedAttachments,candidate])>maxDocumentBytes){setStatus('Text documents must total 512 KB or less.');continue}selectedAttachments.push(candidate)}renderAttachments();const added=selectedAttachments.length-previousCount;if(added>0&&attachmentStatus.textContent==='')setStatus(added+' file'+(added===1?'':'s')+' ready to send.','success');return added}
 function getMemory(){try{return localStorage.getItem(memoryKey)||''}catch{return ''}}
 function updateBusy(disabled){send.disabled=disabled;document.querySelectorAll('.attachment-actions button').forEach(button=>button.disabled=disabled);document.querySelector('#imageInput').disabled=disabled;document.querySelector('#videoInput').disabled=disabled;document.querySelector('#fileInput').disabled=disabled}
 
@@ -218,23 +222,24 @@ form.addEventListener('submit',async event=>{
   try{
     const media=[];
     const documents=[];
-    for(const item of attachments){
-      if(item.kind==='media')media.push({mimeType:item.mimeType,data:await fileToBase64(item.file)});
+    for(let index=0;index<attachments.length;index++){
+      const item=attachments[index];
+      const progress=percent=>setStatus('Reading attachment '+(index+1)+' of '+attachments.length+': '+percent+'%','progress');
+      setStatus('Reading attachment '+(index+1)+' of '+attachments.length+'…','progress');
+      if(item.kind==='media')media.push({mimeType:item.mimeType,data:await fileToBase64(item.file,progress)});
       else{
-        const text=await item.file.text();
+        const text=String(await readFile(item.file,'readAsText',progress));
         if(text.length>200000)throw new Error(item.file.name+' exceeds the 200,000 character limit.');
         documents.push({name:item.file.name,mimeType:item.mimeType,text});
       }
     }
     if(current!==generation)return;
     const body={message:contextMessage(promptMessage),media,documents,memory:getMemory()};
-    const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:controller.signal});
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error||'Request failed ('+response.status+')');
-    if(typeof data.reply!=='string')throw new Error('Unexpected server response');
-    if(current===generation){pending.replaceChildren();renderMarkdown(pending,data.reply);history.push({role:'assistant',text:data.reply});save();selectedAttachments=[];renderAttachments();setStatus('');chat.scrollTop=chat.scrollHeight}
+    setStatus(attachments.length?'Uploading attachments…':'Sending message…','progress');
+    const data=await sendChatRequest(body,endpoint,controller.signal,percent=>setStatus('Uploading: '+percent+'%','progress'));
+    if(current===generation){pending.replaceChildren();renderMarkdown(pending,data.reply);history.push({role:'assistant',text:data.reply});save();selectedAttachments=[];renderAttachments();setStatus(attachments.length?'Attachments uploaded successfully.':'Message sent.','success');chat.scrollTop=chat.scrollHeight}
   }catch(error){
-    if(current===generation){pending.classList.add('error');pending.textContent='Sorry, I could not get a reply. '+(error.message||'Please try again.')}
+    if(current===generation){const detail=error.message||'Please try again.';pending.classList.add('error');pending.textContent='Sorry, I could not get a reply. '+detail;setStatus((attachments.length?'Upload failed: ':'Message failed: ')+detail)}
   }finally{
     if(current===generation){busy=false;updateBusy(false);controller=null}
   }
@@ -242,12 +247,13 @@ form.addEventListener('submit',async event=>{
 
 input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px'});
 input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();form.requestSubmit()}});
-document.querySelector('#imageButton').addEventListener('click',()=>imageInput.click());
-document.querySelector('#videoButton').addEventListener('click',()=>videoInput.click());
-document.querySelector('#fileButton').addEventListener('click',()=>fileInput.click());
-imageInput.addEventListener('change',()=>{addFiles(imageInput.files,'media');imageInput.value=''});
-videoInput.addEventListener('change',()=>{addFiles(videoInput.files,'media');videoInput.value=''});
-fileInput.addEventListener('change',()=>{addFiles(fileInput.files,'document');fileInput.value=''});
+document.querySelector('#imageButton').addEventListener('click',()=>{setStatus('Choose an image to attach.','progress');imageInput.click()});
+document.querySelector('#videoButton').addEventListener('click',()=>{setStatus('Choose a video to attach.','progress');videoInput.click()});
+document.querySelector('#fileButton').addEventListener('click',()=>{setStatus('Choose a document to attach.','progress');fileInput.click()});
+function handleFileSelection(fileInput,kind){if(fileInput.files.length===0){setStatus('No file selected.','neutral')}else{addFiles(fileInput.files,kind)}fileInput.value=''}
+imageInput.addEventListener('change',()=>handleFileSelection(imageInput,'media'));
+videoInput.addEventListener('change',()=>handleFileSelection(videoInput,'media'));
+fileInput.addEventListener('change',()=>handleFileSelection(fileInput,'document'));
 memoryButton.addEventListener('click',()=>{
   const next=prompt('What should Machokoto AI remember? This stays in this browser and is sent with your chat requests.',getMemory());
   if(next===null)return;

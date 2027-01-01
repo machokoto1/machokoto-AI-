@@ -2,6 +2,7 @@ package com.machokoto.ai;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -13,6 +14,14 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 public final class MainActivity extends Activity {
     private static final String APP_URL =
@@ -62,16 +71,24 @@ public final class MainActivity extends Activity {
                     ValueCallback<Uri[]> callback,
                     FileChooserParams params) {
                 if (fileChooserCallback != null) {
-                    fileChooserCallback.onReceiveValue(null);
+                    completeFileChooser(null);
                 }
                 fileChooserCallback = callback;
                 try {
-                    startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST);
+                    startActivityForResult(createFileChooserIntent(params), FILE_CHOOSER_REQUEST);
                     return true;
                 } catch (ActivityNotFoundException exception) {
-                    fileChooserCallback = null;
-                    callback.onReceiveValue(null);
-                    return false;
+                    try {
+                        startActivityForResult(createFallbackFileChooserIntent(params),
+                                FILE_CHOOSER_REQUEST);
+                        return true;
+                    } catch (ActivityNotFoundException fallbackException) {
+                        completeFileChooser(null);
+                        reportFileChooserStatus(
+                                "No file picker is available. Enable a file manager and try again.",
+                                "error");
+                        return true;
+                    }
                 }
             }
         });
@@ -87,14 +104,98 @@ public final class MainActivity extends Activity {
                 && APP_HOST.equalsIgnoreCase(uri.getHost());
     }
 
+    private Intent createFileChooserIntent(WebChromeClient.FileChooserParams params) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+
+        String[] acceptTypes = params.getAcceptTypes();
+        Set<String> mimeTypes = new LinkedHashSet<>();
+        if (acceptTypes != null) {
+            for (String acceptType : acceptTypes) {
+                if (acceptType == null) {
+                    continue;
+                }
+                for (String candidate : acceptType.split(",")) {
+                    String mimeType = candidate.trim().toLowerCase(Locale.ROOT);
+                    if (mimeType.contains("/") && !mimeType.equals("*/*")) {
+                        mimeTypes.add(mimeType);
+                    }
+                }
+            }
+        }
+        if (!mimeTypes.isEmpty()) {
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toArray(new String[0]));
+        }
+
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+        return intent;
+    }
+
+    private Intent createFallbackFileChooserIntent(WebChromeClient.FileChooserParams params) {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
+                params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
+        return intent;
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == FILE_CHOOSER_REQUEST && fileChooserCallback != null) {
-            Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
-            fileChooserCallback.onReceiveValue(results);
-            fileChooserCallback = null;
+        if (requestCode == FILE_CHOOSER_REQUEST) {
+            completeFileChooser(resultCode == RESULT_OK ? data : null);
+            if (resultCode != RESULT_OK) {
+                reportFileChooserStatus("No file selected.", "neutral");
+            }
         }
+    }
+
+    private void completeFileChooser(Intent data) {
+        ValueCallback<Uri[]> callback = fileChooserCallback;
+        fileChooserCallback = null;
+        if (callback == null) {
+            return;
+        }
+
+        List<Uri> selectedUris = new ArrayList<>();
+        if (data != null) {
+            ClipData clipData = data.getClipData();
+            if (clipData != null) {
+                for (int index = 0; index < clipData.getItemCount(); index++) {
+                    Uri uri = clipData.getItemAt(index).getUri();
+                    if (uri != null && !selectedUris.contains(uri)) {
+                        selectedUris.add(uri);
+                    }
+                }
+            }
+            Uri selectedUri = data.getData();
+            if (selectedUri != null && !selectedUris.contains(selectedUri)) {
+                selectedUris.add(selectedUri);
+            }
+        }
+
+        if (selectedUris.isEmpty()) {
+            callback.onReceiveValue(null);
+            reportFileChooserStatus("The selected file could not be opened. Try another file.",
+                    "error");
+            return;
+        }
+        callback.onReceiveValue(selectedUris.toArray(new Uri[0]));
+    }
+
+    private void reportFileChooserStatus(String message, String state) {
+        if (webView == null) {
+            return;
+        }
+        webView.evaluateJavascript(
+                "if(window.machokotoSetAttachmentStatus){"
+                        + "window.machokotoSetAttachmentStatus("
+                        + JSONObject.quote(message) + ","
+                        + JSONObject.quote(state) + ");}",
+                null);
     }
 
     @Override
