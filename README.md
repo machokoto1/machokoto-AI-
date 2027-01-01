@@ -29,6 +29,13 @@ the successful workflow run in GitHub Actions and download the
 `com.machokoto.ai`. This debug APK is intended for testing and is not a
 Play-Store release build.
 
+The Android app uses the system document picker to select images, videos, and
+supported text documents. Android grants access only to the files the user
+selects, so the app does not request broad storage permissions. The chat
+reports file-read and upload progress, and shows selection, success, and error
+messages. Image and video attachments share an 8 MB total limit; documents are
+limited to 512 KB and supported TXT, Markdown, CSV, JSON, XML, and YAML files.
+
 ## Install Machokoto AI
 
 Open [Machokoto AI](https://machokoto1.github.io/machokoto-AI-/machokoto-chat.html)
