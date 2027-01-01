@@ -35,6 +35,8 @@ selects, so the app does not request broad storage permissions. The chat
 reports file-read and upload progress, and shows selection, success, and error
 messages. Image and video attachments share an 8 MB total limit; documents are
 limited to 512 KB and supported TXT, Markdown, CSV, JSON, XML, and YAML files.
+Voice input prompts for Android's microphone permission and requires an
+available speech-recognition service and internet connection.
 
 ## Install Machokoto AI
 

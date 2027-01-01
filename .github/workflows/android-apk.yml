@@ -8,12 +8,14 @@ on:
       - android/**
       - machokoto-chat.html
       - chat-upload.js
+      - voice-input.js
       - .github/workflows/android-apk.yml
   pull_request:
     paths:
       - android/**
       - machokoto-chat.html
       - chat-upload.js
+      - voice-input.js
       - .github/workflows/android-apk.yml
   workflow_dispatch:
 
