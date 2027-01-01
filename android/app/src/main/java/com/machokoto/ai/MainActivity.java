@@ -1,13 +1,17 @@
 package com.machokoto.ai;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.ViewGroup;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -28,9 +32,11 @@ public final class MainActivity extends Activity {
             "https://machokoto1.github.io/machokoto-AI-/machokoto-chat.html";
     private static final String APP_HOST = "machokoto1.github.io";
     private static final int FILE_CHOOSER_REQUEST = 1001;
+    private static final int AUDIO_PERMISSION_REQUEST = 1002;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileChooserCallback;
+    private PermissionRequest pendingAudioPermissionRequest;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -66,6 +72,18 @@ public final class MainActivity extends Activity {
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                runOnUiThread(() -> handleWebPermissionRequest(request));
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingAudioPermissionRequest == request) {
+                    pendingAudioPermissionRequest = null;
+                }
+            }
+
+            @Override
             public boolean onShowFileChooser(
                     WebView view,
                     ValueCallback<Uri[]> callback,
@@ -84,7 +102,7 @@ public final class MainActivity extends Activity {
                         return true;
                     } catch (ActivityNotFoundException fallbackException) {
                         completeFileChooser(null);
-                        reportFileChooserStatus(
+                        reportPageStatus(
                                 "No file picker is available. Enable a file manager and try again.",
                                 "error");
                         return true;
@@ -102,6 +120,38 @@ public final class MainActivity extends Activity {
     private boolean isAppUrl(Uri uri) {
         return "https".equalsIgnoreCase(uri.getScheme())
                 && APP_HOST.equalsIgnoreCase(uri.getHost());
+    }
+
+    private void handleWebPermissionRequest(PermissionRequest request) {
+        if (isFinishing() || isDestroyed()
+                || !isAppUrl(request.getOrigin())
+                || !requestsOnlyAudio(request)) {
+            request.deny();
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                || checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED) {
+            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            return;
+        }
+
+        if (pendingAudioPermissionRequest != null) {
+            request.deny();
+            return;
+        }
+        pendingAudioPermissionRequest = request;
+        requestPermissions(
+                new String[]{Manifest.permission.RECORD_AUDIO},
+                AUDIO_PERMISSION_REQUEST);
+    }
+
+    private boolean requestsOnlyAudio(PermissionRequest request) {
+        String[] resources = request.getResources();
+        return resources != null
+                && resources.length == 1
+                && PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0]);
     }
 
     private Intent createFileChooserIntent(WebChromeClient.FileChooserParams params) {
@@ -148,7 +198,7 @@ public final class MainActivity extends Activity {
         if (requestCode == FILE_CHOOSER_REQUEST) {
             completeFileChooser(resultCode == RESULT_OK ? data : null);
             if (resultCode != RESULT_OK) {
-                reportFileChooserStatus("No file selected.", "neutral");
+                reportPageStatus("No file selected.", "neutral");
             }
         }
     }
@@ -179,14 +229,14 @@ public final class MainActivity extends Activity {
 
         if (selectedUris.isEmpty()) {
             callback.onReceiveValue(null);
-            reportFileChooserStatus("The selected file could not be opened. Try another file.",
+            reportPageStatus("The selected file could not be opened. Try another file.",
                     "error");
             return;
         }
         callback.onReceiveValue(selectedUris.toArray(new Uri[0]));
     }
 
-    private void reportFileChooserStatus(String message, String state) {
+    private void reportPageStatus(String message, String state) {
         if (webView == null) {
             return;
         }
@@ -196,6 +246,34 @@ public final class MainActivity extends Activity {
                         + JSONObject.quote(message) + ","
                         + JSONObject.quote(state) + ");}",
                 null);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode,
+            String[] permissions,
+            int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != AUDIO_PERMISSION_REQUEST) {
+            return;
+        }
+
+        PermissionRequest request = pendingAudioPermissionRequest;
+        pendingAudioPermissionRequest = null;
+        if (request == null) {
+            return;
+        }
+
+        if (grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                && isAppUrl(request.getOrigin())) {
+            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        } else {
+            request.deny();
+            reportPageStatus(
+                    "Microphone access was denied. Allow it in Android app permissions to use voice input.",
+                    "error");
+        }
     }
 
     @Override
@@ -215,6 +293,10 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (pendingAudioPermissionRequest != null) {
+            pendingAudioPermissionRequest.deny();
+            pendingAudioPermissionRequest = null;
+        }
         if (fileChooserCallback != null) {
             fileChooserCallback.onReceiveValue(null);
             fileChooserCallback = null;

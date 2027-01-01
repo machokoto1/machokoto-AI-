@@ -2,6 +2,7 @@ const CACHE_NAME = "machokoto-ai-pwa-v1";
 const APP_SHELL = [
   "./machokoto-chat.html",
   "./chat-upload.js",
+  "./voice-input.js",
   "./pwa.js",
   "./manifest.webmanifest",
   "./icon-192.png",

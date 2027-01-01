@@ -147,6 +147,7 @@ small{display:block;text-align:center;color:var(--muted);background:var(--surfac
 </main>
 <script type="module">
 import {fileToBase64,readFile,sendChatRequest} from './chat-upload.js';
+import {voiceInputErrorMessage} from './voice-input.js';
 const endpoint='https://machokoto-ai.rab120290.workers.dev/';
 const chat=document.querySelector('#chat');
 const form=document.querySelector('#form');
@@ -180,6 +181,7 @@ let controller=null;
 let generation=0;
 let history=[];
 let selectedAttachments=[];
+let activeVoiceRecognition=null;
 
 function load(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
 function save(){try{localStorage.setItem('machokoto-chat-v1',JSON.stringify(history));localStorage.setItem('machokoto-theme',JSON.stringify(document.body.classList.contains('dark')))}catch{}}
@@ -262,13 +264,20 @@ memoryButton.addEventListener('click',()=>{
   catch{setStatus('Could not save permanent memory in this browser.')}
 });
 voiceButton.addEventListener('click',()=>{
+  if(activeVoiceRecognition){activeVoiceRecognition.stop();return}
   const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!Speech){setStatus('Voice input is not supported in this browser.');return}
   const recognition=new Speech();
+  let voiceError='';
+  let receivedResult=false;
+  activeVoiceRecognition=recognition;
   recognition.lang='en-US';
-  recognition.onresult=event=>{input.value=event.results[0][0].transcript;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()};
-  recognition.onerror=()=>setStatus('Voice input failed. Please try again or type your message.');
-  recognition.start();
+  recognition.onstart=()=>{voiceButton.setAttribute('aria-pressed','true');setStatus('Listening…','progress')};
+  recognition.onresult=event=>{const result=event.results[event.results.length-1];if(!result||!result[0])return;receivedResult=true;input.value=result[0].transcript;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()};
+  recognition.onerror=event=>{voiceError=voiceInputErrorMessage(event.error);setStatus(voiceError)};
+  recognition.onend=()=>{if(activeVoiceRecognition===recognition)activeVoiceRecognition=null;voiceButton.setAttribute('aria-pressed','false');if(!voiceError)setStatus(receivedResult?'Voice input ready to send.':'No speech was detected. Try again.','neutral')};
+  try{recognition.start()}
+  catch(error){activeVoiceRecognition=null;voiceButton.setAttribute('aria-pressed','false');setStatus(voiceInputErrorMessage(error.name==='NotAllowedError'?'not-allowed':error.message))}
 });
 clear.addEventListener('click',()=>{if(controller)controller.abort();generation++;busy=false;controller=null;updateBusy(false);history=[];selectedAttachments=[];save();show();renderAttachments();setStatus('');input.value='';input.style.height=''});
 theme.addEventListener('click',()=>setTheme(!document.body.classList.contains('dark')));
