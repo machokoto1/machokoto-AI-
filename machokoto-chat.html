@@ -388,7 +388,7 @@ small{flex:0 0 auto;display:block;padding:2px 12px 12px;text-align:center;color:
       <span class="composer-hint" id="composerHint">Images &amp; videos 8 MB total · Documents 512 KB</span>
     </div>
     <textarea id="message" rows="1" maxlength="4000" placeholder="Ask anything..." aria-label="Message" aria-describedby="composerHint"></textarea>
-    <button id="send" type="submit" aria-label="Send message">
+    <button id="send" type="button" aria-label="Send message">
       <span class="send-label">Send</span>
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
     </button>
@@ -533,6 +533,7 @@ form.addEventListener('submit',async event=>{
   }
 });
 
+send.addEventListener('click',()=>form.requestSubmit());
 input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,120)+'px'});
 input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();form.requestSubmit()}});
 document.querySelector('#imageButton').addEventListener('click',()=>{setStatus('Choose an image to attach.','progress');imageInput.click()});
