@@ -1,0 +1,62 @@
+name: Build Machokoto AI desktop apps
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - desktop/**
+      - .github/workflows/desktop-app.yml
+  pull_request:
+    paths:
+      - desktop/**
+      - .github/workflows/desktop-app.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: Linux
+            target: linux
+            artifact: "*.AppImage"
+          - os: windows-latest
+            platform: Windows
+            target: win
+            artifact: "*.exe"
+          - os: macos-latest
+            platform: macOS
+            target: mac
+            artifact: "*.dmg"
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --prefix desktop --no-audit --no-fund
+
+      - name: Build installer
+        run: npm --prefix desktop run dist -- --${{ matrix.target }}
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Machokoto-AI-${{ matrix.platform }}
+          path: desktop/dist/${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14

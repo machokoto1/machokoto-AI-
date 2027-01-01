@@ -28,3 +28,18 @@ the successful workflow run in GitHub Actions and download the
 `Machokoto-AI-APK` artifact. It contains `app-debug.apk` for package
 `com.machokoto.ai`. This debug APK is intended for testing and is not a
 Play-Store release build.
+
+## Install Machokoto AI
+
+Open [Machokoto AI](https://machokoto1.github.io/machokoto-AI-/machokoto-chat.html)
+in a supported browser and install it as a web app. On Android, use the browser's
+Install app prompt or menu. On Windows, macOS, and Linux, use Install in Chrome
+or Edge; on macOS Safari, use File > Add to Dock. The app shell can open offline
+after it has been loaded once, but AI replies require an internet connection.
+
+The `Build Machokoto AI desktop apps` workflow also packages native installers
+for Windows (`.exe`), macOS (`.dmg`), and Linux (`.AppImage`). Download them from
+the corresponding successful GitHub Actions run. These apps load the hosted
+frontend, so they also need an internet connection for AI replies. The desktop
+installers are unsigned; Windows and macOS may show their standard first-run
+security warnings.

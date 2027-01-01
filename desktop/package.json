@@ -1,0 +1,61 @@
+{
+  "name": "machokoto-ai-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Machokoto AI desktop app",
+  "author": "Machokoto AI",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/machokoto1/machokoto-AI-.git"
+  },
+  "desktopName": "machokoto-ai",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.33",
+    "semver": "7.8.6",
+    "tar": "8.2.4"
+  },
+  "build": {
+    "appId": "com.machokoto.ai",
+    "productName": "Machokoto AI",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility",
+      "icon": "app-icon.png",
+      "syncDesktopName": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "app-icon.icns"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "app-icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}
